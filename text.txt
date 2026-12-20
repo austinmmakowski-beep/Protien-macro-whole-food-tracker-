@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Protein Tracker</title>
+<style>
+ body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f8;color:#222}
+ header{background:#1b7f5c;color:#fff;padding:14px;text-align:center}
+ main{padding:12px;max-width:480px;margin:auto}
+ .card{background:#fff;border-radius:12px;padding:12px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
+ .bar{height:14px;background:#e3e8ec;border-radius:7px;overflow:hidden;margin:4px 0 10px}
+ .bar>div{height:100%;background:#1b7f5c;width:0}
+ .bar.p>div{background:#d9480f}
+ input,button,select{font-size:16px;padding:8px;margin:3px 0;width:100%;box-sizing:border-box}
+ .row{display:flex;gap:6px}
+ button{background:#1b7f5c;color:#fff;border:0;border-radius:8px}
+ button.x{background:#c92a2a;width:auto;padding:4px 10px}
+ .item{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #eee;padding:6px 0;font-size:14px}
+ .big{font-size:28px;font-weight:700}
+ label.chk{display:flex;align-items:center;gap:8px}
+ label.chk input{width:auto}
+</style>
+</head>
+<body>
+<header><h2 style="margin:0">Protein Tracker</h2>
+<input type="date" id="date" style="width:auto;margin-top:6px"></header>
+<main>
+ <div class="card">
+  <div>Calories: <b id="calT">0</b> / <span id="calG"></span></div>
+  <div class="bar"><div id="calB"></div></div>
+  <div>Protein: <b id="proT">0</b>g / <span id="proG"></span>g</div>
+  <div class="bar p"><div id="proB"></div></div>
+  <div>Carbs: <b id="carT">0</b>g / <span id="carG"></span>g</div>
+  <div class="bar"><div id="carB"></div></div>
+  <div>Fat: <b id="fatT">0</b>g / <span id="fatG"></span>g</div>
+  <div class="bar"><div id="fatB"></div></div>
+ </div>
+
+ <div class="card">
+  <div>Whole food (by calories)</div>
+  <div class="big" id="wfCal">0%</div>
+  <div class="bar"><div id="wfB"></div></div>
+  <small>By items: <b id="wfItems">0%</b></small>
+ </div>
+
+ <div class="card">
+  <b>Search food database</b>
+  <div class="row">
+   <input id="q" placeholder="e.g. chicken breast or barcode">
+   <button onclick="search()" style="width:90px">Search</button>
+  </div>
+  <button onclick="toggleScan()" id="scanBtn">📷 Scan barcode</button>
+  <div id="reader" style="width:100%;display:none"></div>
+  <div class="row">
+   <input id="grams" type="number" value="100" oninput="applyPick()">
+   <span style="align-self:center;white-space:nowrap">grams</span>
+  </div>
+  <div id="results"></div>
+  <details><summary><small>USDA key (optional)</small></summary>
+   <input id="key" placeholder="Free key from fdc.nal.usda.gov" onchange="localStorage.setItem('fdcKey',this.value)">
+  </details>
+ </div>
+
+ <div class="card">
+  <b>Add food</b>
+  <input id="name" placeholder="Food name" list="saved">
+  <datalist id="saved"></datalist>
+  <div class="row">
+   <input id="cal" type="number" placeholder="Calories">
+   <input id="pro" type="number" placeholder="Protein g">
+  </div>
+  <div class="row">
+   <input id="car" type="number" placeholder="Carbs g">
+   <input id="fat" type="number" placeholder="Fat g">
+  </div>
+  <label class="chk"><input type="checkbox" id="whole"> Whole food (single-ingredient / unprocessed)</label>
+  <button onclick="add()">Add</button>
+ </div>
+
+ <div class="card"><b>Today's log</b><div id="log"></div></div>
+
+ <div class="card">
+  <b>Daily goals</b>
+  <div class="row">
+   <input id="gCal" type="number" placeholder="Calories">
+   <input id="gPro" type="number" placeholder="Protein g">
+  </div>
+  <div class="row">
+   <input id="gCar" type="number" placeholder="Carbs g">
+   <input id="gFat" type="number" placeholder="Fat g">
+  </div>
+  <button onclick="saveGoals()">Save goals</button>
+ </div>
+</main>
+
+<script src="https://unpkg.com/html5-qrcode@2.2.3"></script>
+<script>
+const $=id=>document.getElementById(id);
+let db=JSON.parse(localStorage.getItem('db')||'{}');
+let goals=JSON.parse(localStorage.getItem('goals')||'{"cal":2200,"pro":160,"car":220,"fat":70}');
+let foods=JSON.parse(localStorage.getItem('foods')||'{}');
+$('date').value=new Date().toLocaleDateString('en-CA');
+$('date').onchange=render;
+const save=()=>{localStorage.setItem('db',JSON.stringify(db));localStorage.setItem('foods',JSON.stringify(foods))};
+function add(){
+ const n=$('name').value.trim(); if(!n)return;
+ const f={name:n,cal:+$('cal').value||0,pro:+$('pro').value||0,car:+$('car').value||0,fat:+$('fat').value||0,whole:$('whole').checked};
+ (db[$('date').value]??=[]).push(f);
+ foods[n.toLowerCase()]=f; save();
+ ['name','cal','pro','car','fat'].forEach(i=>$(i).value='');$('whole').checked=false; render();
+}
+$('name').addEventListener('change',()=>{
+ const f=foods[$('name').value.trim().toLowerCase()]; if(!f)return;
+ $('cal').value=f.cal;$('pro').value=f.pro;$('car').value=f.car;$('fat').value=f.fat;$('whole').checked=f.whole;
+});
+function del(i){db[$('date').value].splice(i,1);save();render()}
+function saveGoals(){
+ goals={cal:+$('gCal').value||0,pro:+$('gPro').value||0,car:+$('gCar').value||0,fat:+$('gFat').value||0};
+ localStorage.setItem('goals',JSON.stringify(goals));render();
+}
+function bar(id,v,g){$(id).style.width=Math.min(100,g?v/g*100:0)+'%'}
+function render(){
+ const list=db[$('date').value]||[];
+ const t=list.reduce((a,f)=>({cal:a.cal+f.cal,pro:a.pro+f.pro,car:a.car+f.car,fat:a.fat+f.fat,wc:a.wc+(f.whole?f.cal:0),wn:a.wn+(f.whole?1:0)}),{cal:0,pro:0,car:0,fat:0,wc:0,wn:0});
+ $('calT').textContent=Math.round(t.cal);$('proT').textContent=Math.round(t.pro);
+ $('carT').textContent=Math.round(t.car);$('fatT').textContent=Math.round(t.fat);
+ $('calG').textContent=goals.cal;$('proG').textContent=goals.pro;$('carG').textContent=goals.car;$('fatG').textContent=goals.fat;
+ bar('calB',t.cal,goals.cal);bar('proB',t.pro,goals.pro);bar('carB',t.car,goals.car);bar('fatB',t.fat,goals.fat);
+ const wc=t.cal?Math.round(t.wc/t.cal*100):0, wi=list.length?Math.round(t.wn/list.length*100):0;
+ $('wfCal').textContent=wc+'%';$('wfItems').textContent=wi+'%';$('wfB').style.width=wc+'%';
+ $('log').innerHTML=list.map((f,i)=>`<div class="item"><span>${f.whole?'🥦 ':''}${f.name}<br><small>${f.cal} kcal · P${f.pro} C${f.car} F${f.fat}</small></span><button class="x" onclick="del(${i})">✕</button></div>`).join('')||'<small>Nothing logged yet.</small>';
+ $('saved').innerHTML=Object.values(foods).map(f=>`<option value="${f.name}">`).join('');
+ $('gCal').value=goals.cal;$('gPro').value=goals.pro;$('gCar').value=goals.car;$('gFat').value=goals.fat;
+}
+
+let res=[],pick=null;
+$('key').value=localStorage.getItem('fdcKey')||'';
+const nv=(arr,num)=>{const n=arr.find(x=>String(x.nutrientNumber)===String(num));return n?+n.value:0};
+async function search(){
+ const q=$('q').value.trim(); if(!q)return;
+ $('results').innerHTML='<small>Searching…</small>'; res=[];
+ try{
+  const key=localStorage.getItem('fdcKey')||'DEMO_KEY';
+  const u=`https://api.nal.usda.gov/fdc/v1/foods/search?query=${encodeURIComponent(q)}&pageSize=12&dataType=Foundation,SR%20Legacy,Branded&api_key=${key}`;
+  const r=await fetch(u); if(!r.ok)throw 0;
+  (await r.json()).foods.forEach(f=>{
+   const n=f.foodNutrients||[];
+   res.push({name:f.description+(f.brandName?' ('+f.brandName+')':''),
+    cal:nv(n,208),pro:nv(n,203),fat:nv(n,204),car:nv(n,205),
+    whole:f.dataType==='Foundation'||f.dataType==='SR Legacy'});
+  });
+ }catch(e){}
+ try{
+  let list=[];
+  if(/^\d{8,14}$/.test(q)){
+   const j=await (await fetch(`https://world.openfoodfacts.org/api/v2/product/${q}.json`)).json();
+   if(j.product)list=[j.product];
+  }else{
+   const j=await (await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&json=1&page_size=8&fields=product_name,brands,nutriments,nova_group`)).json();
+   list=j.products||[];
+  }
+  list.forEach(p=>{const m=p.nutriments||{};if(!p.product_name)return;
+   res.push({name:p.product_name+(p.brands?' ('+p.brands.split(',')[0]+')':''),
+    cal:m['energy-kcal_100g']||0,pro:m.proteins_100g||0,fat:m.fat_100g||0,car:m.carbohydrates_100g||0,
+    whole:+p.nova_group===1});
+  });
+ }catch(e){}
+ $('results').innerHTML=res.length?res.map((f,i)=>`<div class="item" onclick="choose(${i})" style="cursor:pointer"><span>${f.whole?'🥦 ':''}${f.name}<br><small>per 100g: ${Math.round(f.cal)} kcal · P${f.pro.toFixed(1)} C${f.car.toFixed(1)} F${f.fat.toFixed(1)}</small></span></div>`).join(''):'<small>No results (or USDA demo limit reached).</small>';
+}
+function choose(i){pick=res[i];applyPick()}
+function applyPick(){
+ if(!pick)return; const k=(+$('grams').value||0)/100;
+ $('name').value=pick.name.slice(0,60)+' '+$('grams').value+'g';
+ $('cal').value=Math.round(pick.cal*k);$('pro').value=+(pick.pro*k).toFixed(1);
+ $('car').value=+(pick.car*k).toFixed(1);$('fat').value=+(pick.fat*k).toFixed(1);
+ $('whole').checked=pick.whole;
+}
+
+let scanner=null;
+async function toggleScan(){
+ if(scanner){return stopScan()}
+ if(typeof Html5Qrcode==='undefined'){alert('Scanner needs an internet connection.');return}
+ $('reader').style.display='block';$('scanBtn').textContent='✕ Stop scanning';
+ const F=Html5QrcodeSupportedFormats;
+ scanner=new Html5Qrcode('reader',{formatsToSupport:[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E],useBarCodeDetectorIfSupported:true});
+ try{
+  await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:150}},code=>{
+   if(navigator.vibrate)navigator.vibrate(100);
+   $('q').value=code;stopScan();search();
+  },()=>{});
+ }catch(e){alert('Camera unavailable. Allow camera access in your browser settings.');stopScan()}
+}
+async function stopScan(){
+ const s=scanner;scanner=null;
+ try{await s.stop();s.clear()}catch(e){}
+ $('reader').style.display='none';$('scanBtn').textContent='📷 Scan barcode';
+}
+
+render();
+</script>
+</body>
+</html>
